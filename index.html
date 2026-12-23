@@ -1210,17 +1210,17 @@
       right: 0;
       bottom: 0;
       z-index: 4;
-      padding: 34px 12px 10px;
-      background: linear-gradient(transparent, rgba(0, 0, 0, 0.88));
+      padding: 48px 16px 14px;
+      background: linear-gradient(transparent, rgba(0, 0, 0, 0.9));
       color: #fff;
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 8px;
       transition: opacity 0.25s ease;
     }
     .player-controls.faded { opacity: 0; pointer-events: none; }
 
-    .pc-row { display: flex; align-items: center; gap: 10px; }
+    .pc-row { display: flex; align-items: center; gap: 12px; }
 
     .pc-btn {
       background: none;
@@ -1229,45 +1229,63 @@
       cursor: pointer;
       display: grid;
       place-items: center;
-      padding: 4px;
-      border-radius: 8px;
+      padding: 8px;
+      border-radius: 10px;
       flex-shrink: 0;
+      transition: background-color 0.15s ease, transform 0.15s ease;
     }
-    .pc-btn:active { background: rgba(255, 255, 255, 0.12); }
+    .pc-btn svg { width: 22px; height: 22px; }
+    .pc-btn:hover { background: rgba(255, 255, 255, 0.12); }
+    .pc-btn:active { background: rgba(255, 255, 255, 0.2); transform: scale(0.94); }
 
     .pc-time {
-      font-size: 0.68rem;
+      font-size: 0.78rem;
+      font-weight: 600;
       font-variant-numeric: tabular-nums;
-      opacity: 0.85;
+      opacity: 0.95;
       white-space: nowrap;
-      min-width: 32px;
+      min-width: 42px;
       text-align: center;
+      letter-spacing: 0.01em;
     }
 
     .pc-seek {
       flex: 1;
       -webkit-appearance: none;
       appearance: none;
-      height: 4px;
+      height: 5px;
       border-radius: 999px;
-      background: rgba(255, 255, 255, 0.25);
+      background: linear-gradient(to right, #3b82f6 var(--seek, 0%), rgba(255, 255, 255, 0.28) var(--seek, 0%));
       outline: none;
+      cursor: pointer;
     }
     .pc-seek::-webkit-slider-thumb {
       -webkit-appearance: none;
-      width: 12px;
-      height: 12px;
+      width: 15px;
+      height: 15px;
       border-radius: 50%;
       background: #3b82f6;
-      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.3);
+      box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.28);
+      transition: transform 0.15s ease;
     }
+    .pc-seek:hover::-webkit-slider-thumb { transform: scale(1.15); }
     .pc-seek::-moz-range-thumb {
-      width: 12px;
-      height: 12px;
+      width: 15px;
+      height: 15px;
       border: none;
       border-radius: 50%;
       background: #3b82f6;
+      box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.28);
     }
+
+    /* Fullscreen: bigger, professional controls */
+    .player-stage:fullscreen .player-controls { padding: 70px 28px 22px; gap: 10px; }
+    .player-stage:fullscreen .pc-time { font-size: 1rem; min-width: 54px; }
+    .player-stage:fullscreen .pc-btn svg { width: 28px; height: 28px; }
+    .player-stage:fullscreen .pc-btn { padding: 10px; }
+    .player-stage:fullscreen .pc-seek { height: 6px; }
+    .player-stage:fullscreen .pc-seek::-webkit-slider-thumb { width: 19px; height: 19px; }
+    .player-stage:fullscreen .player-unmute { font-size: 0.85rem; padding: 9px 16px; }
 
     .player-unmute {
       position: absolute;
@@ -2418,6 +2436,10 @@
         return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
       }
 
+      function paintSeek(cur) {
+        pcSeek.style.setProperty('--seek', ((Number(cur) || 0) / (ytDuration || 1) * 100).toFixed(2) + '%');
+      }
+
       function sendToPlayer(func, args = []) {
         if (ytPlayer && typeof ytPlayer[func] === 'function') {
           try { ytPlayer[func](...args); return; } catch (_) {}
@@ -2487,11 +2509,13 @@
             ytDuration = dur;
             pcDur.textContent = fmtTime(dur);
             pcSeek.max = dur;
+            paintSeek(pcSeek.value);
           }
           const cur = Number(ytPlayer.getCurrentTime?.() || 0);
           if (!seekDragging) {
             pcSeek.value = cur;
             pcCur.textContent = fmtTime(cur);
+            paintSeek(cur);
           }
           ccTick = (ccTick + 1) % 4;
           if (ccTick === 0) {
@@ -2511,6 +2535,7 @@
         currentVideo = { title: title || 'Lecture', id: videoId };
         ytState = -1; ytDuration = 0; ytMuted = true;
         pcCur.textContent = '0:00'; pcDur.textContent = '0:00'; pcSeek.max = 100; pcSeek.value = 0;
+        pcSeek.style.setProperty('--seek', '0%');
         pcMuteIco.innerHTML = MUTE_ICO;
         document.getElementById('player-unmute').classList.toggle('show', !compatMode);
         playerControls.classList.toggle('faded', compatMode);
@@ -2656,13 +2681,22 @@
         ytMuted = false;
         applyMute();
       });
-      document.getElementById('pc-full').addEventListener('click', () => {
+      document.getElementById('pc-full').addEventListener('click', async () => {
         if (document.fullscreenElement) {
+          try { screen.orientation?.unlock?.(); } catch (_) {}
           const p = document.exitFullscreen?.();
           if (p && p.catch) p.catch(() => {});
         } else {
-          const p = playerStage.requestFullscreen?.();
-          if (p && p.catch) p.catch(() => {});
+          try {
+            const p = playerStage.requestFullscreen?.();
+            if (p) await p;
+            await screen.orientation?.lock?.('landscape');
+          } catch (_) {}
+        }
+      });
+      document.addEventListener('fullscreenchange', () => {
+        if (!document.fullscreenElement) {
+          try { screen.orientation?.unlock?.(); } catch (_) {}
         }
       });
       // Double-tap = ±10s, long-press = 2x speed, single tap = wake controls
@@ -2746,6 +2780,7 @@
       pcSeek.addEventListener('input', () => {
         seekDragging = true;
         pcCur.textContent = fmtTime(pcSeek.value);
+        paintSeek(pcSeek.value);
       });
       pcSeek.addEventListener('change', () => {
         sendToPlayer('seekTo', [Number(pcSeek.value), true]);
